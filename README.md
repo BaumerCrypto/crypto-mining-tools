@@ -14,7 +14,7 @@ Three layers, each with a clear job:
 
 | Layer | Scripts | When | What it does |
 |-------|---------|------|--------------|
-| **Real-time alerts** | `avalon_temp_monitor.sh`, `monitor_btc_stack.sh` | Every 1–5 min | Fires Discord alerts on state changes — overheating, dead fans, crashed miner, stratum offline. Tracks state to prevent spam. |
+| **Real-time alerts** | `avalon_temp_monitor.sh`, `monitor_btc_stack.sh`, `nerd_perf_watch.sh` | Every 1–5 min | Fires Discord alerts on state changes — overheating, dead fans, crashed miner, stratum offline, a miner that's online but underperforming. Tracks state to prevent spam. |
 | **Data collection** | `btc_fleet_monitor.sh`, `dgb_miners_monitor.sh` | Every 5 min | Polls miners, writes structured `STATUS` lines to log files. No alerting — GSSM handles real-time miner alerts. |
 | **Daily summaries** | `daily_mining_summary.sh`, `daily_btc_fleet_summary.sh`, `daily_dgb_summary.sh` | Nightly at 00:01 / 00:02 / 00:03 | Parses the log files, computes daily totals, sends one Discord embed per fleet. |
 
@@ -30,6 +30,7 @@ In text:
 # Real-time monitoring
 */5 * * * * /home/ubuntu/avalon_temp_monitor.sh
 */1 * * * * /home/ubuntu/monitor_btc_stack.sh
+*/5 * * * * /home/ubuntu/nerd_perf_watch.sh
 
 # Fleet pollers (data collection only)
 */5 * * * * /home/ubuntu/btc_fleet_monitor.sh
@@ -39,6 +40,7 @@ In text:
 0 0 * * * tail -12000 /home/ubuntu/avalon_monitor.log > ...
 0 0 * * * tail -36000 /home/ubuntu/btc_fleet_monitor.log > ...
 0 0 * * * tail -24000 /home/ubuntu/dgb_miners_monitor.log > ...
+0 0 * * * tail -35000 /home/ubuntu/nerd_perf_watch.log > ...
 
 # Daily summary embeds (staggered after log rotations finish)
 1 0 * * * /home/ubuntu/daily_mining_summary.sh        # Avalon Q       ⛏️
@@ -69,6 +71,7 @@ To change the report timezone for your own deployment, edit the `TZ='America/Reg
 |--------|------|--------------|------|
 | `avalon_temp_monitor.sh` | [`AVALON_TEMP_MONITOR.md`](AVALON_TEMP_MONITOR.md) | Canaan Avalon Q ASIC — temps, fan health, hashboard errors, crash detection. Auto-switches work modes to protect hardware. Optional peak-heat Eco window, manual eco-hold, and overnight run schedule with API soft-standby during daytime heat. Works with any CGMiner-compatible ASIC. | `*/5` |
 | `monitor_btc_stack.sh` | [`MONITOR_BTC_STACK.md`](MONITOR_BTC_STACK.md) | Start9 OS + DATUM Gateway — ping check and stratum protocol probe. Catches DATUM outages that a simple TCP check would miss. | `*/1` |
+| `nerd_perf_watch.sh` | [`NERD_PERF_WATCH.md`](NERD_PERF_WATCH.md) | AxeOS miners (NerdQAxe family) that are online but hashing below their own expected rate — e.g. a bad cold boot. Expected hashrate is computed from each miner's reported frequency and core counts. One alert when it stays low, one when it recovers. | `*/5` |
 | `btc_fleet_monitor.sh` | [`BTC_FLEET_MONITOR.md`](BTC_FLEET_MONITOR.md) | Polls BTC fleet of AxeOS miners (NerdQAxe family) every 5 min. No alerting — feeds `daily_btc_fleet_summary.sh`. | `*/5` |
 | `dgb_miners_monitor.sh` | [`DGB_MINERS_MONITOR.md`](DGB_MINERS_MONITOR.md) | Polls DGB miner fleet — handles both AxeOS (NerdQAxe) and Canaan CGMiner (Avalon Nano/Q) miners. Dual-path API. | `*/5` |
 | `daily_mining_summary.sh` | [`DAILY_MINING_SUMMARY.md`](DAILY_MINING_SUMMARY.md) | Avalon Q daily Discord embed — hashrate, temps, power, cost, mode split, uptime, lifetime best, pool context, monthly projection. | `1 0` |
@@ -86,7 +89,7 @@ All scripts run on a Linux box on the same LAN as your mining hardware. They don
 **System packages:**
 
 ```bash
-# Covers all 7 scripts:
+# Covers all 8 scripts:
 #   curl       — Discord webhooks + HTTP API calls
 #   jq         — JSON parsing (AxeOS, GSS API, Discord embed construction)
 #   socat      — CGMiner API on TCP 4028 (avalon_temp_monitor + dgb_miners_monitor canaan path)
@@ -100,7 +103,7 @@ sudo apt install curl jq socat netcat-openbsd
 
 ## Discord Webhook Setup
 
-The alert scripts (`avalon_temp_monitor.sh`, `monitor_btc_stack.sh`) read their webhook URL from a shared file. The three daily summary scripts use a **separate webhook file** so summaries go to their own channel and don't get mixed in with real-time alerts.
+The alert scripts (`avalon_temp_monitor.sh`, `monitor_btc_stack.sh`, `nerd_perf_watch.sh`) read their webhook URL from a shared file. The three daily summary scripts use a **separate webhook file** so summaries go to their own channel and don't get mixed in with real-time alerts.
 
 **1. Create Discord webhooks:**
 
@@ -109,7 +112,7 @@ Go to your Discord server → channel settings → Integrations → Webhooks →
 **2. Save to files on your monitoring server:**
 
 ```bash
-# Alerts channel (shared by avalon_temp_monitor.sh and monitor_btc_stack.sh)
+# Alerts channel (shared by avalon_temp_monitor.sh, monitor_btc_stack.sh and nerd_perf_watch.sh)
 echo "https://discord.com/api/webhooks/YOUR_ALERTS_ID/YOUR_ALERTS_TOKEN" > ~/Discord_Webhook.txt
 chmod 600 ~/Discord_Webhook.txt
 
