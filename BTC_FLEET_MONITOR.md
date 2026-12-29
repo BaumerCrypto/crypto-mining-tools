@@ -28,16 +28,16 @@ Edit the variables at the top of the script:
 # Format: "DisplayName:IP" — display name MUST be unique per miner.
 # The summary script groups by display name.
 MINERS=(
-    "NerdQaxe1:192.168.0.95"
     "NerdQaxe2:192.168.0.182"
-    "NerdQX:192.168.0.109"
 )
 
 LOG_FILE="/home/ubuntu/btc_fleet_monitor.log"
 HTTP_TIMEOUT=8     # seconds — keep tight so cron job finishes well under 5min
 ```
 
-Adding miners is just appending another `"DisplayName:IP"` entry to the array. The summary script automatically picks up whatever names appear in the log.
+To add a miner, append another `"DisplayName:IP"` entry here **and** add the same name to `MINERS` in `daily_btc_fleet_summary.sh`. The summary only reports the names in its own list.
+
+The reference setup currently has one BTC miner. To move a miner between BTC and DGB, take it out of one poller + summary pair and add it to the other (`dgb_miners_monitor.sh` + `daily_dgb_summary.sh`), then resize both log trims (see [Log Rotation](#log-rotation)).
 
 ---
 
@@ -46,7 +46,7 @@ Adding miners is just appending another `"DisplayName:IP"` entry to the array. T
 One line per miner per poll. Example:
 
 ```
-2026-06-07 18:09:00 | STATUS | NerdQaxe1 | Host:192.168.0.95 Hash:4768.4GH/s H1m:4775.0 H10m:4770.2 Temp:60.1C VRTemp:54C Power:88W Fan:42% RPM:1890 Accepted:312 Rejected:0 BestDiff:39328411 BestSession:25109933 Uptime:142500 FW:v1.0.37.1 PoolConn:true Stratum:datum.local:23334
+2026-06-07 18:09:00 | STATUS | NerdQaxe2 | Host:192.168.0.182 Hash:4768.4GH/s H1m:4775.0 H10m:4770.2 Temp:60.1C VRTemp:54C Power:88W Fan:42% RPM:1890 Accepted:312 Rejected:0 BestDiff:39328411 BestSession:25109933 Uptime:142500 FW:v1.0.37.1 PoolConn:true Stratum:datum.local:23334
 ```
 
 When a miner is unreachable:
@@ -122,10 +122,10 @@ sudo apt install curl jq
 The script doesn't rotate its own log. Add a separate cron job to trim it nightly:
 
 ```
-0 0 * * * tail -36000 /home/ubuntu/btc_fleet_monitor.log > /home/ubuntu/btc_fleet_monitor.log.tmp && mv /home/ubuntu/btc_fleet_monitor.log.tmp /home/ubuntu/btc_fleet_monitor.log
+0 0 * * * tail -12000 /home/ubuntu/btc_fleet_monitor.log > /home/ubuntu/btc_fleet_monitor.log.tmp && mv /home/ubuntu/btc_fleet_monitor.log.tmp /home/ubuntu/btc_fleet_monitor.log
 ```
 
-36,000 lines = 288 polls × 3 miners × ~42 days. Adjust if you have more miners or want a different retention window.
+12,000 lines = 288 polls × 1 miner × ~42 days. Multiply by your miner count, and resize it whenever you add or remove a miner.
 
 ---
 

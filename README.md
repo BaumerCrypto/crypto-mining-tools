@@ -18,7 +18,7 @@ Three layers, each with a clear job:
 | **Data collection** | `btc_fleet_monitor.sh`, `dgb_miners_monitor.sh` | Every 5 min | Polls miners, writes structured `STATUS` lines to log files. No alerting — GSSM handles real-time miner alerts. |
 | **Daily summaries** | `daily_mining_summary.sh`, `daily_btc_fleet_summary.sh`, `daily_dgb_summary.sh` | Nightly at 00:01 / 00:02 / 00:03 | Parses the log files, computes daily totals, sends one Discord embed per fleet. |
 
-Log files are trimmed nightly by separate `tail`-based cron jobs so they don't grow unbounded.
+Log files are trimmed nightly by separate `tail`-based cron jobs so they don't grow unbounded. Trim size depends on how many miners write to each log, so resize it when you move a miner between fleets.
 
 ### Cron schedule
 
@@ -38,8 +38,8 @@ In text:
 
 # Log rotations (midnight, trim to retention)
 0 0 * * * tail -12000 /home/ubuntu/avalon_monitor.log > ...
-0 0 * * * tail -36000 /home/ubuntu/btc_fleet_monitor.log > ...
-0 0 * * * tail -24000 /home/ubuntu/dgb_miners_monitor.log > ...
+0 0 * * * tail -12000 /home/ubuntu/btc_fleet_monitor.log > ...
+0 0 * * * tail -48000 /home/ubuntu/dgb_miners_monitor.log > ...
 0 0 * * * tail -35000 /home/ubuntu/nerd_perf_watch.log > ...
 
 # Daily summary embeds (staggered after log rotations finish)
@@ -139,7 +139,7 @@ You should see the message appear in your Discord channel.
 
 - [`digidollar-oracle-tools`](https://github.com/BaumerCrypto/digidollar-oracle-tools) — My DigiDollar oracle monitoring, hardening guides, and deployment tools. Same design pattern (cron + bash + Discord) applied to oracle node operations.
 - [GSS/GSSM by MMFP Solutions](https://mmfpsolutions.com/) — Solo mining pool software and miner manager I run for DGB and BTC. The pool context sections in the daily summary scripts query its API.
-- [DATUM Gateway](https://github.com/OCEAN-xyz/datum_gateway) — Stratum proxy between Bitcoin Knots and miners on Start9. `monitor_btc_stack.sh` probes its stratum port to verify it's actually serving work.
+- [DATUM Gateway](https://github.com/OCEAN-xyz/datum_gateway) — Stratum proxy between the Bitcoin node and miners on Start9. `monitor_btc_stack.sh` probes its stratum port to verify it's actually serving work.
 
 ---
 

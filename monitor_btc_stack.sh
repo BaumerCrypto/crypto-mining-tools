@@ -7,8 +7,8 @@
 # Alerts: Discord webhook
 # Author: @BaumerCrypto2.0 | https://x.com/BaumerCrypto2_0 - July 2026
 #
-# Note: Bitcoin Knots RPC is not exposed on the LAN by Start9 — but if
-#       DATUM is up, Knots is necessarily up (DATUM can't serve work without it).
+# Note: Bitcoin node RPC is not exposed on the LAN by Start9 — but if
+#       DATUM is up, the Bitcoin node is necessarily up (DATUM can't serve work without it).
 #
 # Note: Start9 keeps port 23334 open at the proxy layer even when DATUM is
 #       stopped, so a simple TCP check is not enough. This script sends a
@@ -164,7 +164,7 @@ else
         log "ALERT: Start9 OS at $START9_IP is UNREACHABLE"
         send_discord \
             "🚨 Start9 OS — UNREACHABLE" \
-            "Cannot reach Start9 at $START9_IP.\n\nAll BTC mining is likely down:\n- Bitcoin Knots unreachable\n- DATUM Gateway unreachable\n- BTC miners have likely failed over to backup pools\n\nAction: Check physical Start9 hardware and network." \
+            "Cannot reach Start9 at $START9_IP.\n\nAll BTC mining is likely down:\n- Bitcoin node unreachable\n- DATUM Gateway unreachable\n- BTC miners have likely failed over to backup pools\n\nAction: Check physical Start9 hardware and network." \
             16711680
         set_state start9 "down"
         set_state datum "down"

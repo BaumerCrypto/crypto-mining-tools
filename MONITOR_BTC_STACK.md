@@ -19,9 +19,9 @@ Start9 keeps port 23334 open at the proxy layer even when DATUM is stopped. A si
 
 This script sends an actual stratum `mining.subscribe` request and checks for `mining.notify` in the response. If DATUM is really running, you get a valid subscription result. If it's just the Start9 proxy holding the port open, you get nothing useful back.
 
-### Implicit Bitcoin Knots Check
+### Implicit Bitcoin Node Check
 
-The script doesn't directly check Bitcoin Knots because Start9 doesn't expose its RPC on the LAN. But if DATUM is responding with valid stratum work, Knots is necessarily running — DATUM can't serve block templates without it.
+The script doesn't directly check the Bitcoin node because Start9 doesn't expose its RPC on the LAN. But if DATUM is responding with valid stratum work, the Bitcoin node is necessarily running — DATUM can't serve block templates without it.
 
 ---
 
@@ -114,7 +114,7 @@ sudo apt install curl netcat-openbsd
 > Cannot reach Start9.
 >
 > All BTC mining is likely down:
-> - Bitcoin Knots unreachable
+> - Bitcoin node unreachable
 > - DATUM Gateway unreachable
 > - BTC miners have likely failed over to backup pools
 >

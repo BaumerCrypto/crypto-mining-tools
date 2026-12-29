@@ -1,6 +1,6 @@
 # daily_dgb_summary.sh
 
-Generates a daily Discord summary of your DGB SmallMiners pool fleet (NerdQaxe3 + Nano 3S in the reference setup) by parsing the log from `dgb_miners_monitor.sh`. Runs nightly via cron and sends a single embed covering the previous 24 hours — fleet totals, per-miner stats with type-aware display, live pool context from [GSS by MMFP Solutions](https://mmfpsolutions.com/), and monthly projection.
+Generates a daily Discord summary of your DGB SmallMiners pool fleet (three NerdQAxe-family miners plus a seasonal Nano 3S in the reference setup) by parsing the log from `dgb_miners_monitor.sh`. Runs nightly via cron and sends a single embed covering the previous 24 hours — fleet totals, per-miner stats with type-aware display, live pool context from [GSS by MMFP Solutions](https://mmfpsolutions.com/), and monthly projection.
 
 Requires `dgb_miners_monitor.sh` to be running on cron, and GSS running locally with the pool API exposed.
 
@@ -21,19 +21,19 @@ At 00:03 daily (via cron), the script:
 9. Sends a color-coded Discord embed:
    - 🟢 **Green** — clean day, all miners ≥90% uptime, no rejected shares
    - 🟠 **Orange** — any rejected shares
-   - 🔴 **Red** — any miner uptime < 90%
+   - 🔴 **Red** — any miner uptime < 90% (a [seasonal](#seasonal-miners) miner with no data that day is skipped)
 
 ### Type-Aware Display
 
 Both AxeOS and Canaan miners use the same embed layout, but with two important differences:
 
-| Field | AxeOS (NerdQaxe3) | Canaan (Nano 3S) |
+| Field | AxeOS (NerdQAxe family) | Canaan (Nano 3S) |
 |-------|-------------------|------------------|
 | 🎯 **Today's Best** | Session-aware logic (see `DAILY_BTC_FLEET_SUMMARY.md`) | Always `—` — CGMiner exposes only one lifetime counter, no session split |
 | 🏆 **Lifetime Best** | From `bestDiff` field (lifetime miner counter) | From `Best Share` field in CGMiner `summary` command |
 | ⏱️ **Mode** | Not shown | Shown — current work mode (`Eco`/`Standard`/`Super`) |
 
-The script reads the miner type from the `Type:` field in each log line and branches the display logic accordingly.
+The script takes the miner type from its `MINERS` entry and branches the display logic accordingly.
 
 ---
 
@@ -48,16 +48,28 @@ POWER_RATE=0.15476       # Your electricity rate in $/kWh (default: Power E01)
 POLL_INTERVAL=5
 EXPECTED_POLLS=288
 
-# Miner definitions — "DisplayName:Type" — names must match column 3 of STATUS lines
-MINERS=("NerdQaxe3:axeos" "Nano3S:canaan")
+# Miner definitions — "DisplayName:Type[:seasonal]" — names must match column 3 of STATUS lines
+MINERS=("NerdQaxe1:axeos" "NerdQaxe3:axeos" "NerdQX:axeos" "Nano3S:canaan:seasonal")
 
 # GSS API endpoint for the DGB SmallMiners pool
 GSS_API_POOL="http://127.0.0.1:4004/api/v1/DGB/metrics/pool"
 ```
 
-Each entry in `MINERS` is `DisplayName:Type` where type is `axeos` or `canaan`. The display name must match what's in column 3 of the poller's `STATUS` lines.
+Each entry in `MINERS` is `DisplayName:Type` where type is `axeos` or `canaan`. The display name must match what's in column 3 of the poller's `STATUS` lines. The embed gets one block per entry, so adding or removing a miner only means editing this list.
 
 Uses the shared `~/Discord_Webhook_Summary.txt` so all 3 daily summaries post to the same channel.
+
+### Seasonal Miners
+
+Add `:seasonal` to a miner you switch off for part of the year, so it doesn't turn every embed red. It is a per-miner setting: on a day with no valid polls,
+
+| | With `:seasonal` | Without it |
+|---|---|---|
+| Label | 💤 Offline (seasonal) | ❌ Offline all day |
+| Fleet uptime | Left out | Counts as 0% |
+| Embed color | No effect | Red |
+
+With any data that day, a seasonal miner is treated like every other one. **Remove the flag while the miner is in use**, otherwise a failure that lasts a full day also shows as seasonal. Put it back when you shut the miner down.
 
 ---
 
@@ -276,7 +288,7 @@ Run with `--dry-run` after applying the patch to verify output before letting cr
 | Flag | Effect |
 |------|--------|
 | `--dry-run` | Print summary to terminal, don't send to Discord |
-| `--date YYYY-MM-DD` | Generate for a specific date (default: yesterday) |
+| `--date YYYY-MM-DD` | Generate for a specific date (default: yesterday). Exits with an error if the value is missing |
 | `--today` | Generate for today (partial day) |
 | `--help` | Show usage |
 
@@ -297,14 +309,14 @@ Run with `--dry-run` after applying the patch to verify output before letting cr
 
 ![DGB Nerd/Nano daily summary embed](screenshots/dgb-nerd-nano-daily-discord.jpg)
 
-> The screenshot above shows the embed with a **red left border** because the DGB poller had only been running for a few minutes when this summary fired — uptime came in low. A full-day clean run would show green.
+> The screenshot above shows the embed with a **red left border** because the DGB poller had only been running for a few minutes when this summary fired — uptime came in low. A full-day clean run would show green. It also dates from when only two miners were in this fleet; the embed shows one block per entry in `MINERS`.
 
 Embed structure:
 
 | Field | Layout | Contents |
 |-------|--------|----------|
-| 📊 **Fleet Total** | Full width | Combined hashrate (avg/peak/low), total kWh, cost, total shares (from AxeOS only), fleet uptime % |
-| Per-miner blocks | 2 inline columns | NerdQaxe3 + Nano 3S side by side |
+| 📊 **Fleet Total** | Full width | Combined hashrate (avg/peak/low), total kWh, cost, total shares, fleet uptime % |
+| Per-miner blocks | Inline, up to 3 per row | One block per `MINERS` entry; a fourth miner wraps to a second row |
 | 🏊 **Pool Context (DGB SmallMiners)** | Full width | Live GSS API stats for the pool |
 | 💰 **Monthly Projection** | Full width | 30-day kWh + cost extrapolation |
 
@@ -345,6 +357,8 @@ To target a different GSS pool, change `GSS_API_POOL` to point to its endpoint. 
 
 **Per-miner avg hashrate** — Computed from the `Hash:` field in every poll. GH/s in the log, converted to TH/s in the embed.
 
+**Per-miner avg temp** — Average of the chip temp (`Temp:`) across the day's polls. Versions before December 28, 2026 mixed in `VRTemp:` by mistake, so older embeds show a different (usually lower) figure for the same miner.
+
 **Share counters (AxeOS)** — Restart-aware delta as described in `DAILY_BTC_FLEET_SUMMARY.md`. AxeOS `sharesAccepted` is session-cumulative; the script sums deltas across reboots.
 
 **Share counters (Canaan)** — From the CGMiner `summary` command. Same restart-aware delta logic applies, but Canaan miners typically have longer uptimes so resets are rarer.
@@ -355,7 +369,7 @@ To target a different GSS pool, change `GSS_API_POOL` to point to its endpoint. 
 
 **⏱️ Mode (Canaan only)** — Current work mode at the last poll of the target day. Useful for spotting whether the miner spent time in Eco vs Standard, though Canaan miners typically don't auto-switch the way the Avalon Q does.
 
-**Fleet Uptime** — `(sum of valid polls across all miners) / (288 × number of miners) × 100`.
+**Fleet Uptime** — `(sum of valid polls across all miners) / (288 × number of miners) × 100`. A seasonal miner with no data that day isn't counted.
 
 **Monthly Projection** — Extrapolates the day's energy use to 30 days, scaling up partial days.
 
@@ -367,7 +381,7 @@ To target a different GSS pool, change `GSS_API_POOL` to point to its endpoint. 
 |-------|---------|
 | 🟢 Green (`3066993`) | All miners ≥ 90% uptime, no rejected shares |
 | 🟠 Orange (`16744448`) | Any miner has rejected shares for the day |
-| 🔴 Red (`16711680`) | Any miner < 90% uptime |
+| 🔴 Red (`16711680`) | Any miner < 90% uptime, except a seasonal miner with no data that day |
 
 Red takes precedence over orange.
 
@@ -382,6 +396,8 @@ curl -s http://127.0.0.1:4004/api/v1/DGB/metrics/pool | jq .
 ```
 
 If this errors, GSS is down or the API endpoint changed. The rest of the embed will still render correctly.
+
+**Embed shows "Offline all day":** Every poll for that miner failed, or the poller has no lines for it on that date. Check that its name is the same in the poller's and the summary's `MINERS` lists.
 
 **Canaan miner showing zeros for shares:** The `summary` command failed but `stats` succeeded — check the poller log. Older CGMiner builds (pre-4.x) may not support `summary`.
 

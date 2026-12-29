@@ -9,7 +9,7 @@
 #
 # Features:
 #   - Per-miner type-aware display:
-#       NerdQaxe3 (axeos): full — avg hashrate, temp, power,
+#       AxeOS miners (axeos): full — avg hashrate, temp, power,
 #         24h share delta (restart-aware), today/lifetime best,
 #         uptime%
 #       Nano3S (canaan): reduced — avg hashrate, temp, power,
@@ -29,6 +29,11 @@
 #
 # Updated: July 3, 2026 — Discord webhook hardened with --max-time 10 and
 #          HTTP status logging on failure. See GitHub issue #1 (P1-3).
+#
+# Updated: December 28, 2026 — NerdQaxe1 and NerdQX added (moved from the BTC fleet).
+#          Per-miner embed fields are built from MINERS. New seasonal flag.
+#          Avg temp no longer mixes in VRTemp. --date without a value exits
+#          with an error.
 #=====================================================
 
 # --- Configuration ---
@@ -38,8 +43,10 @@ POWER_RATE=0.15476       # E01 in $/kWh
 POLL_INTERVAL=5          # Minutes, matches dgb_miners_monitor.sh cron
 EXPECTED_POLLS=288       # 24h * 60 / 5
 
-# Miners: "DisplayName:Type" — must match column 3 of STATUS lines exactly
-MINERS=("NerdQaxe3:axeos" "Nano3S:canaan")
+# Miners: "DisplayName:Type[:seasonal]" — name must match column 3 of STATUS lines exactly.
+# seasonal = on a day with no data, show it as offline (seasonal) and leave it
+#            out of the color and fleet uptime. With any data it counts as normal.
+MINERS=("NerdQaxe1:axeos" "NerdQaxe3:axeos" "NerdQX:axeos" "Nano3S:canaan:seasonal")
 
 # GSS API endpoint for DGB SmallMiners pool (port 3333) — where these miners live
 GSS_API_POOL="http://127.0.0.1:4004/api/v1/DGB/metrics/pool"
@@ -72,7 +79,9 @@ TARGET_DATE=$(date -d "yesterday" +%Y-%m-%d)
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run)  DRY_RUN=true; shift ;;
-        --date)     TARGET_DATE="$2"; shift 2 ;;
+        --date)
+            [[ "${2:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "ERROR: --date needs a value: YYYY-MM-DD"; exit 1; }
+            TARGET_DATE="$2"; shift 2 ;;
         --today)    TARGET_DATE=$(date +%Y-%m-%d); shift ;;
         -h|--help)
             echo "Usage: $0 [--dry-run] [--date YYYY-MM-DD] [--today]"
@@ -151,7 +160,7 @@ parse_miner() {
     # Common fields (both types have these)
     local hashes temps powers
     hashes=$(echo "$valid_lines" | grep -oP 'Hash:\K[0-9.]+')
-    temps=$(echo "$valid_lines"  | grep -oP 'Temp:\K[0-9.]+')
+    temps=$(echo "$valid_lines"  | grep -oP '\bTemp:\K[0-9.]+')
     powers=$(echo "$valid_lines" | grep -oP 'Power:\K[0-9]+')
 
     local hash_stats
@@ -290,7 +299,7 @@ declare -A MINER_TYPES
 ANY_DATA=false
 
 for miner_def in "${MINERS[@]}"; do
-    IFS=':' read -r name type <<< "$miner_def"
+    IFS=':' read -r name type flag <<< "$miner_def"
     MINER_DATA[$name]=$(parse_miner "$name" "$type")
     MINER_TYPES[$name]="$type"
     vc=$(echo "${MINER_DATA[$name]}" | cut -f12)
@@ -328,7 +337,7 @@ FLEET_VALID=0; FLEET_EXPECTED=0
 MIN_VALID=$EXPECTED_POLLS
 
 for miner_def in "${MINERS[@]}"; do
-    IFS=':' read -r name type <<< "$miner_def"
+    IFS=':' read -r name type flag <<< "$miner_def"
     IFS=$'\t' read -r ha hi hx t pa kwh sd rd tb lb tc vc <<< "${MINER_DATA[$name]}"
     FLEET_HASH_AVG=$(awk -v a="$FLEET_HASH_AVG" -v b="$ha" 'BEGIN{printf "%.1f", a+b}')
     FLEET_HASH_MIN=$(awk -v a="$FLEET_HASH_MIN" -v b="$hi" 'BEGIN{printf "%.1f", a+b}')
@@ -338,7 +347,7 @@ for miner_def in "${MINERS[@]}"; do
     FLEET_SHARES=$((FLEET_SHARES + sd))
     FLEET_REJECTS=$((FLEET_REJECTS + rd))
     FLEET_VALID=$((FLEET_VALID + vc))
-    FLEET_EXPECTED=$((FLEET_EXPECTED + EXPECTED_POLLS))
+    [[ "$flag" == "seasonal" && "$vc" -eq 0 ]] || FLEET_EXPECTED=$((FLEET_EXPECTED + EXPECTED_POLLS))
     [[ "$vc" -gt 0 && "$vc" -lt "$MIN_VALID" ]] && MIN_VALID=$vc
 done
 
@@ -352,7 +361,7 @@ FH_MAX_TH=$(awk -v g="$FLEET_HASH_MAX" 'BEGIN{printf "%.2f", g/1000}')
 # Per-miner monthly projection: each device scaled by its own valid polls, then summed
 MONTHLY_KWH=0
 for miner_def in "${MINERS[@]}"; do
-    IFS=':' read -r name type <<< "$miner_def"
+    IFS=':' read -r name type flag <<< "$miner_def"
     IFS=$'\t' read -r ha hi hx t pa kwh sd rd tb lb tc vc <<< "${MINER_DATA[$name]}"
     miner_monthly=$(awk -v k="$kwh" -v v="$vc" -v e="$EXPECTED_POLLS" 'BEGIN{
         if(v>0) printf "%.2f", k * (e/v) * 30
@@ -368,8 +377,9 @@ MONTHLY_COST=$(awk -v k="$MONTHLY_KWH" -v r="$POWER_RATE" 'BEGIN{printf "%.2f", 
 EMBED_COLOR=3066993  # Green
 ANY_LOW_UPTIME=false
 for miner_def in "${MINERS[@]}"; do
-    IFS=':' read -r name type <<< "$miner_def"
+    IFS=':' read -r name type flag <<< "$miner_def"
     vc=$(echo "${MINER_DATA[$name]}" | cut -f12)
+    [[ "$flag" == "seasonal" && "$vc" -eq 0 ]] && continue
     up_pct=$(awk -v v="$vc" -v e="$EXPECTED_POLLS" 'BEGIN{if(e>0)printf "%.0f", v/e*100; else print "0"}')
     [[ "$up_pct" -lt 90 ]] && ANY_LOW_UPTIME=true
 done
@@ -399,13 +409,17 @@ fi
 # =============================================
 declare -A FIELD_VALUES
 for miner_def in "${MINERS[@]}"; do
-    IFS=':' read -r name type <<< "$miner_def"
+    IFS=':' read -r name type flag <<< "$miner_def"
     IFS=$'\t' read -r ha hi hx t pa kwh sd rd tb lb tc vc <<< "${MINER_DATA[$name]}"
 
     up_pct=$(awk -v v="$vc" -v e="$EXPECTED_POLLS" 'BEGIN{if(e>0)printf "%.0f", v/e*100; else print "0"}')
 
     if [[ "$vc" -eq 0 ]]; then
-        FIELD_VALUES[$name]="❌ **Offline all day**"
+        if [[ "$flag" == "seasonal" ]]; then
+            FIELD_VALUES[$name]="💤 **Offline (seasonal)**"
+        else
+            FIELD_VALUES[$name]="❌ **Offline all day**"
+        fi
         continue
     fi
 
@@ -438,20 +452,27 @@ done
 # BUILD FLEET TOTAL FIELD
 # =============================================
 FLEET_SHARES_FMT=$(fmt_num "$FLEET_SHARES")
-FLEET_VALUE="⚡ **Hash:** Avg ${FH_AVG_TH} TH/s | Peak ${FH_MAX_TH} TH/s | Low ${FH_MIN_TH} TH/s"$'\n'"🔋 **Power:** Avg ${FLEET_POWER_AVG}W | Total ${FLEET_KWH} kWh | Cost \$${DAILY_COST} CAD"$'\n'"📈 **Shares (NerdQaxe3):** ${FLEET_SHARES_FMT} accepted | ${FLEET_REJECTS} rejected"$'\n'"📊 **Fleet Uptime:** ${FLEET_UPTIME}%"
+FLEET_VALUE="⚡ **Hash:** Avg ${FH_AVG_TH} TH/s | Peak ${FH_MAX_TH} TH/s | Low ${FH_MIN_TH} TH/s"$'\n'"🔋 **Power:** Avg ${FLEET_POWER_AVG}W | Total ${FLEET_KWH} kWh | Cost \$${DAILY_COST} CAD"$'\n'"📈 **Shares:** ${FLEET_SHARES_FMT} accepted | ${FLEET_REJECTS} rejected"$'\n'"📊 **Fleet Uptime:** ${FLEET_UPTIME}%"
 
 PROJECTION_VALUE="~${MONTHLY_KWH} kWh | ~\$${MONTHLY_COST} CAD"
 
 # =============================================
 # BUILD EMBED JSON
 # =============================================
+# One inline field per entry in MINERS (Discord shows 3 per row)
+MINER_FIELDS='[]'
+for miner_def in "${MINERS[@]}"; do
+    IFS=':' read -r name type flag <<< "$miner_def"
+    MINER_FIELDS=$(jq -c --arg n "$name" --arg v "${FIELD_VALUES[$name]}" \
+        '. + [{ name: $n, value: $v, inline: true }]' <<< "$MINER_FIELDS")
+done
+
 EMBED_JSON=$(jq -n \
     --arg title "⛏️ DGB Nerd/Nano — Daily Mining Summary" \
     --arg date "$TARGET_DATE" \
     --argjson color "$EMBED_COLOR" \
     --arg fleet "$FLEET_VALUE" \
-    --arg m1n "${MINERS[0]%%:*}" --arg m1v "${FIELD_VALUES[${MINERS[0]%%:*}]}" \
-    --arg m2n "${MINERS[1]%%:*}" --arg m2v "${FIELD_VALUES[${MINERS[1]%%:*}]}" \
+    --argjson miners "$MINER_FIELDS" \
     --arg pool "$POOL_VALUE" \
     --arg proj "$PROJECTION_VALUE" \
     '{
@@ -459,13 +480,12 @@ EMBED_JSON=$(jq -n \
         embeds: [{
             title: $title,
             color: $color,
-            fields: [
-                { name: "📊 Fleet Total", value: $fleet, inline: false },
-                { name: $m1n, value: $m1v, inline: true },
-                { name: $m2n, value: $m2v, inline: true },
-                { name: "🏊 Pool Context (DGB SmallMiners)", value: $pool, inline: false },
-                { name: "💰 Monthly Projection", value: $proj, inline: false }
-            ],
+            fields: (
+                [{ name: "📊 Fleet Total", value: $fleet, inline: false }]
+                + $miners
+                + [{ name: "🏊 Pool Context (DGB SmallMiners)", value: $pool, inline: false },
+                   { name: "💰 Monthly Projection", value: $proj, inline: false }]
+            ),
             footer: { text: ("Daily Mining Summary | " + $date + " | Power E01 @ 15.476¢/kWh") }
         }]
     }')
@@ -486,7 +506,7 @@ if [[ "$DRY_RUN" == "true" ]]; then
     echo "$FLEET_VALUE" | sed 's/\*\*//g'
     echo ""
     for miner_def in "${MINERS[@]}"; do
-        IFS=':' read -r name type <<< "$miner_def"
+        IFS=':' read -r name type flag <<< "$miner_def"
         echo "--- $name ($type) ---"
         echo "${FIELD_VALUES[$name]}" | sed 's/\*\*//g'
         echo ""

@@ -40,10 +40,10 @@ POLL_INTERVAL=5          # Must match btc_fleet_monitor.sh cron interval
 EXPECTED_POLLS=288       # 24h * 60min / POLL_INTERVAL
 
 # Display names — must match column 3 of STATUS lines exactly
-MINERS=("NerdQaxe1" "NerdQaxe2" "NerdQX")
+MINERS=("NerdQaxe2")
 ```
 
-The `MINERS` array entries must match the display names in column 3 of `btc_fleet_monitor.log`'s `STATUS` lines — same names you defined in the poller's `MINERS` array.
+The `MINERS` array entries must match the display names in column 3 of `btc_fleet_monitor.log`'s `STATUS` lines — same names you defined in the poller's `MINERS` array. The embed gets one block per entry, so adding or removing a miner only means editing this list.
 
 Uses the shared `~/Discord_Webhook_Summary.txt` so summaries from all 3 daily scripts post to the same channel.
 
@@ -266,7 +266,7 @@ Run with `--dry-run` after applying the patch to verify output before letting cr
 | Flag | Effect |
 |------|--------|
 | `--dry-run` | Print summary to terminal, don't send to Discord |
-| `--date YYYY-MM-DD` | Generate for a specific date (default: yesterday) |
+| `--date YYYY-MM-DD` | Generate for a specific date (default: yesterday). Exits with an error if the value is missing |
 | `--today` | Generate for today (partial day) |
 | `--help` | Show usage |
 
@@ -287,14 +287,14 @@ Run with `--dry-run` after applying the patch to verify output before letting cr
 
 ![BTC Fleet daily summary embed](screenshots/btc-fleet-daily-discord.jpg)
 
-> The screenshot above shows the embed with a **red left border** because `btc_fleet_monitor.sh` only started running ~3 hours into the target day — Fleet Uptime came in at 6.2%, which triggers the red color logic. A full-day clean run would show green.
+> The screenshot above shows the embed with a **red left border** because `btc_fleet_monitor.sh` only started running ~3 hours into the target day — Fleet Uptime came in at 6.2%, which triggers the red color logic. A full-day clean run would show green. It also dates from when three miners were on BTC; the embed shows one block per entry in `MINERS`.
 
 Embed structure:
 
 | Field | Layout | Contents |
 |-------|--------|----------|
 | 📊 **Fleet Total** | Full width | Combined hashrate (avg/peak/low), total kWh, cost, total shares, fleet uptime % |
-| Per-miner blocks | 3 inline columns | One column per miner with avg hash, temp, power, shares, today/lifetime best, uptime |
+| Per-miner blocks | Inline, up to 3 per row | One block per `MINERS` entry with avg hash, temp, power, shares, today/lifetime best, uptime |
 | 💰 **Monthly Projection** | Full width | 30-day kWh + cost extrapolation |
 
 Each per-miner column shows:
@@ -314,6 +314,8 @@ Each per-miner column shows:
 ## What the Stats Mean
 
 **Per-miner avg hashrate** — Computed from the `Hash:` field in every poll for that miner, in GH/s in the log, converted to TH/s in the embed.
+
+**Per-miner avg temp** — Average of the chip temp (`Temp:`) across the day's polls. Versions before December 28, 2026 mixed in `VRTemp:` by mistake, so older embeds show a different (usually lower) figure for the same miner.
 
 **24h share delta with restart detection** — AxeOS reports `sharesAccepted` as a cumulative session counter that resets to zero when the miner reboots. A naive last-minus-first subtraction would undercount whenever a miner restarted. Instead, the script walks the day's readings in time order, detects every drop in the counter (= restart), and sums the deltas across all sessions to give a true 24-hour share count.
 

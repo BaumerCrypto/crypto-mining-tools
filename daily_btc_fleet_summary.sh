@@ -23,6 +23,10 @@
 #
 # Updated: July 3, 2026 — Discord webhook hardened with --max-time 10 and
 #          HTTP status logging on failure. See GitHub issue #1 (P1-3).
+#
+# Updated: December 28, 2026 — NerdQaxe1 and NerdQX moved to daily_dgb_summary.sh.
+#          Per-miner embed fields are built from MINERS. Avg temp no longer
+#          mixes in VRTemp. --date without a value exits with an error.
 #=====================================================
 
 # --- Configuration ---
@@ -33,7 +37,7 @@ POLL_INTERVAL=5          # Minutes, matches btc_fleet_monitor.sh cron
 EXPECTED_POLLS=288       # 24h * 60 / 5
 
 # Miner display names (must match column 3 of STATUS lines exactly)
-MINERS=("NerdQaxe1" "NerdQaxe2" "NerdQX")
+MINERS=("NerdQaxe2")
 
 # Timezone — adjust to your local timezone
 TZ='America/Regina'
@@ -63,7 +67,9 @@ TARGET_DATE=$(date -d "yesterday" +%Y-%m-%d)
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run)  DRY_RUN=true; shift ;;
-        --date)     TARGET_DATE="$2"; shift 2 ;;
+        --date)
+            [[ "${2:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "ERROR: --date needs a value: YYYY-MM-DD"; exit 1; }
+            TARGET_DATE="$2"; shift 2 ;;
         --today)    TARGET_DATE=$(date +%Y-%m-%d); shift ;;
         -h|--help)
             echo "Usage: $0 [--dry-run] [--date YYYY-MM-DD] [--today]"
@@ -142,7 +148,7 @@ parse_miner() {
     # Extract per-field streams
     local hashes temps powers accepteds rejecteds best_sessions best_diffs
     hashes=$(echo "$valid_lines"        | grep -oP 'Hash:\K[0-9.]+')
-    temps=$(echo "$valid_lines"         | grep -oP 'Temp:\K[0-9.]+')
+    temps=$(echo "$valid_lines"         | grep -oP '\bTemp:\K[0-9.]+')
     powers=$(echo "$valid_lines"        | grep -oP 'Power:\K[0-9]+')
     accepteds=$(echo "$valid_lines"     | grep -oP 'Accepted:\K[0-9]+')
     rejecteds=$(echo "$valid_lines"     | grep -oP 'Rejected:\K[0-9]+')
@@ -404,27 +410,30 @@ PROJECTION_VALUE="~${MONTHLY_KWH} kWh | ~\$${MONTHLY_COST} CAD"
 # =============================================
 # BUILD EMBED JSON (jq handles escaping)
 # =============================================
+# One inline field per entry in MINERS (Discord shows 3 per row)
+MINER_FIELDS='[]'
+for m in "${MINERS[@]}"; do
+    MINER_FIELDS=$(jq -c --arg n "$m" --arg v "${FIELD_VALUES[$m]}" \
+        '. + [{ name: $n, value: $v, inline: true }]' <<< "$MINER_FIELDS")
+done
+
 EMBED_JSON=$(jq -n \
     --arg title "💎 BTC Fleet — Daily Mining Summary" \
     --arg date "$TARGET_DATE" \
     --argjson color "$EMBED_COLOR" \
     --arg fleet "$FLEET_VALUE" \
-    --arg m1n "${MINERS[0]}" --arg m1v "${FIELD_VALUES[${MINERS[0]}]}" \
-    --arg m2n "${MINERS[1]}" --arg m2v "${FIELD_VALUES[${MINERS[1]}]}" \
-    --arg m3n "${MINERS[2]}" --arg m3v "${FIELD_VALUES[${MINERS[2]}]}" \
+    --argjson miners "$MINER_FIELDS" \
     --arg proj "$PROJECTION_VALUE" \
     '{
         username: "Daily Mining Summary",
         embeds: [{
             title: $title,
             color: $color,
-            fields: [
-                { name: "📊 Fleet Total", value: $fleet, inline: false },
-                { name: $m1n, value: $m1v, inline: true },
-                { name: $m2n, value: $m2v, inline: true },
-                { name: $m3n, value: $m3v, inline: true },
-                { name: "💰 Monthly Projection", value: $proj, inline: false }
-            ],
+            fields: (
+                [{ name: "📊 Fleet Total", value: $fleet, inline: false }]
+                + $miners
+                + [{ name: "💰 Monthly Projection", value: $proj, inline: false }]
+            ),
             footer: { text: ("Daily Mining Summary | " + $date + " | Power E01 @ 15.476¢/kWh") }
         }]
     }')

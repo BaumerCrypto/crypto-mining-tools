@@ -21,7 +21,7 @@ Every 5 minutes (via cron), the script:
 
 AxeOS and Canaan use completely different APIs:
 
-| Aspect | AxeOS (NerdQAxe3) | Canaan (Nano 3S, Avalon Q) |
+| Aspect | AxeOS (NerdQAxe family) | Canaan (Nano 3S, Avalon Q) |
 |---|---|---|
 | Protocol | HTTP REST on port 80 | TCP socket on port 4028 |
 | Format | JSON | Pipe-separated text with `Field[value]` brackets |
@@ -49,7 +49,9 @@ Edit the variables at the top of the script:
 # Format: "DisplayName:Type:IP"
 # Type is 'axeos' (HTTP /api/system/info) or 'canaan' (TCP CGMiner stats+summary)
 MINERS=(
+    "NerdQaxe1:axeos:192.168.0.95"
     "NerdQaxe3:axeos:192.168.0.93"
+    "NerdQX:axeos:192.168.0.109"
     "Nano3S:canaan:192.168.0.162"
 )
 
@@ -59,7 +61,7 @@ TCP_TIMEOUT=10           # seconds for Canaan socat calls
 CANAAN_API_PORT=4028     # standard CGMiner port
 ```
 
-To add miners, append another `"DisplayName:Type:IP"` entry. The summary script picks up whatever names appear in the log.
+To add a miner, append another `"DisplayName:Type:IP"` entry here **and** add `"DisplayName:Type"` to `MINERS` in `daily_dgb_summary.sh`. The summary only reports the names in its own list. Then resize the log trim (see [Log Rotation](#log-rotation)).
 
 ---
 
@@ -70,7 +72,7 @@ One line per miner per poll. Both device types produce a normalized format.
 **AxeOS example (NerdQaxe3):**
 
 ```
-2026-06-07 18:09:00 | STATUS | NerdQaxe3 | Host:192.168.0.93 Type:axeos Hash:5528.9GH/s H1m:5521.8 H10m:5521.7 Temp:60.0C VRTemp:54C Power:109W Fan:43% RPM:1890 Accepted:34008 Rejected:0 BestDiff:45091723569 BestSession:844355894 Uptime:429980 FW:v1.0.37.1 PoolConn:true
+2026-06-07 18:09:00 | STATUS | NerdQaxe3 | Host:192.168.0.93 Type:axeos Hash:5528.9GH/s H1m:5521.8 H10m:5521.7 Temp:60.0C VRTemp:54C Power:109W Fan:43% RPM:1890 Accepted:34008 Rejected:0 BestDiff:45091723569 BestSession:844355894 Uptime:429980 FW:v1.0.37.1 PoolConn:true Stratum:192.168.0.151:34254
 ```
 
 **Canaan example (Nano 3S):**
@@ -109,6 +111,7 @@ AxeOS-only fields:
 | `VRTemp` | Voltage regulator temp |
 | `FW` | Firmware version |
 | `PoolConn` | Pool connectivity boolean |
+| `Stratum` | Pool endpoint the miner reports (`stratumURL:stratumPort`) |
 
 Canaan-only fields:
 
@@ -161,10 +164,10 @@ sudo apt install curl jq socat
 Add a separate cron job to trim the log nightly:
 
 ```
-0 0 * * * tail -24000 /home/ubuntu/dgb_miners_monitor.log > /home/ubuntu/dgb_miners_monitor.log.tmp && mv /home/ubuntu/dgb_miners_monitor.log.tmp /home/ubuntu/dgb_miners_monitor.log
+0 0 * * * tail -48000 /home/ubuntu/dgb_miners_monitor.log > /home/ubuntu/dgb_miners_monitor.log.tmp && mv /home/ubuntu/dgb_miners_monitor.log.tmp /home/ubuntu/dgb_miners_monitor.log
 ```
 
-24,000 lines = 288 polls × 2 miners × ~42 days.
+48,000 lines = 288 polls × 4 miners × ~42 days. An unreachable miner still writes a line per poll, so count it too. Resize this whenever you add or remove a miner.
 
 ---
 
@@ -198,7 +201,7 @@ Accepted/Rejected/Best Share are only exposed via the `summary` command, which u
 
 ## Adapting for Other Hardware
 
-**Adding another AxeOS miner:** Just add a `"Name:axeos:IP"` line to the `MINERS` array. No code changes.
+**Adding another AxeOS miner:** Add a `"Name:axeos:IP"` line to the `MINERS` array, and its name to the summary's list. No code changes.
 
 **Adding another Canaan miner:** Same — `"Name:canaan:IP"`. Hashrate normalization assumes `GHSspd` is in GH/s (true for Avalon Q ~80,000 and Nano 3S ~3,700). Other Canaan models follow the same convention.
 

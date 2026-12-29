@@ -3,7 +3,7 @@
 # DGB Nerd/Nano Monitor — AxeOS + Canaan Poller (no alerting)
 #=====================================================
 # Runs on: your monitoring server (Linux)
-# Polls:   NerdQaxe3 via AxeOS    /api/system/info (HTTP 80)
+# Polls:   NerdQAxe family via AxeOS /api/system/info (HTTP 80)
 #          Nano3S    via Canaan   "litestats" (TCP 4028)
 # Writes:  /home/ubuntu/dgb_miners_monitor.log
 # Sends:   nothing — pure data collection.
@@ -17,6 +17,9 @@
 # Log format is normalized across both miner types so the
 # summary script's parser can work uniformly. Type-specific
 # fields appear only for the miner type that supports them.
+#
+# Updated: December 28, 2026 — added NerdQaxe1 and NerdQX (moved from
+#          btc_fleet_monitor.sh) and a Stratum: field on AxeOS lines.
 #=====================================================
 
 # --- Configuration ---
@@ -24,7 +27,9 @@
 # Format: "DisplayName:Type:IP"
 # Type is 'axeos' (HTTP /api/system/info) or 'canaan' (TCP CGMiner litestats)
 MINERS=(
+    "NerdQaxe1:axeos:192.168.0.95"
     "NerdQaxe3:axeos:192.168.0.93"
+    "NerdQX:axeos:192.168.0.109"
     "Nano3S:canaan:192.168.0.162"
 )
 
@@ -85,6 +90,7 @@ poll_axeos() {
 
     local hash_now hash_1m hash_10m temp vr_temp power fan_pct fan_rpm
     local accepted rejected best_diff best_session uptime version pool_connected
+    local stratum_url stratum_port
 
     hash_now=$(jq_str       "$response" ".hashRate"        "0")
     hash_1m=$(jq_str        "$response" ".hashRate_1m"     "0")
@@ -101,6 +107,8 @@ poll_axeos() {
     uptime=$(jq_str         "$response" ".uptimeSeconds"   "0")
     version=$(jq_str        "$response" ".version"         "?")
     pool_connected=$(jq_str "$response" ".stratum.pools[0].connected" "false")
+    stratum_url=$(jq_str    "$response" ".stratumURL"      "?")
+    stratum_port=$(jq_str   "$response" ".stratumPort"     "?")
 
     # Round numerics to keep log readable
     power=$(awk -v p="$power"        'BEGIN{printf "%.0f", p}')
@@ -110,7 +118,7 @@ poll_axeos() {
     hash_1m=$(awk -v h="$hash_1m"    'BEGIN{printf "%.1f", h}')
     hash_10m=$(awk -v h="$hash_10m"  'BEGIN{printf "%.1f", h}')
 
-    log_msg "STATUS | ${name} | Host:${ip} Type:axeos Hash:${hash_now}GH/s H1m:${hash_1m} H10m:${hash_10m} Temp:${temp}C VRTemp:${vr_temp}C Power:${power}W Fan:${fan_pct}% RPM:${fan_rpm} Accepted:${accepted} Rejected:${rejected} BestDiff:${best_diff} BestSession:${best_session} Uptime:${uptime} FW:${version} PoolConn:${pool_connected}"
+    log_msg "STATUS | ${name} | Host:${ip} Type:axeos Hash:${hash_now}GH/s H1m:${hash_1m} H10m:${hash_10m} Temp:${temp}C VRTemp:${vr_temp}C Power:${power}W Fan:${fan_pct}% RPM:${fan_rpm} Accepted:${accepted} Rejected:${rejected} BestDiff:${best_diff} BestSession:${best_session} Uptime:${uptime} FW:${version} PoolConn:${pool_connected} Stratum:${stratum_url}:${stratum_port}"
     return 0
 }
 

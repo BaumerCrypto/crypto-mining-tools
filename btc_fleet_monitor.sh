@@ -3,7 +3,7 @@
 # BTC Fleet Monitor — AxeOS Poller (no alerting)
 #=====================================================
 # Runs on: your monitoring server (Linux)
-# Polls:   3 BTC NerdQaxe miners via AxeOS /api/system/info
+# Polls:   BTC AxeOS miners in the MINERS list, via /api/system/info
 # Writes:  /home/ubuntu/btc_fleet_monitor.log
 # Sends:   nothing — pure data collection.
 #          GSSM dashboard handles miner alerts. This script
@@ -16,6 +16,9 @@
 # One STATUS line per miner per poll. If a miner is unreachable,
 # a single STATUS|UNREACHABLE line is logged so the summary script
 # can compute accurate uptime %.
+#
+# Updated: December 28, 2026 — NerdQaxe1 and NerdQX moved to
+#          dgb_miners_monitor.sh (they mine DGB now).
 #=====================================================
 
 # --- Configuration ---
@@ -23,9 +26,7 @@
 # Format: "DisplayName:IP" — display name MUST be unique per miner.
 # The summary script groups by display name.
 MINERS=(
-    "NerdQaxe1:192.168.0.95"
     "NerdQaxe2:192.168.0.182"
-    "NerdQX:192.168.0.109"
 )
 
 LOG_FILE="/home/ubuntu/btc_fleet_monitor.log"
