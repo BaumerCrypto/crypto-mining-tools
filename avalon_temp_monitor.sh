@@ -46,6 +46,9 @@
 #     recovery required, same as before. Failed 21:00 wake self-alerts
 #     via the existing crash/downtime path within ~10 minutes.
 #     Set NIGHT_SCHEDULE_ENABLED=0 to restore 24/7 operation.
+# Updated: December 29, 2026
+#   - Night schedule is now OFF by default (24/7 operation). Set
+#     NIGHT_SCHEDULE_ENABLED=1 to use it, and set TZ first.
 #=====================================================
 
 # --- Configuration ---
@@ -100,7 +103,7 @@ ECO_WINDOW_END=18           # End hour (exclusive, 24hr format)
 # overnight wrap is handled (ON 21 / OFF 7 = run 21:00-06:59).
 # The scheduler only wakes a miner IT put to sleep (SCHED_OFF_FILE);
 # an emergency thermal softoff (SOFTOFF_FILE) is never auto-woken.
-NIGHT_SCHEDULE_ENABLED=1    # 1=enabled, 0=disabled (24/7 operation)
+NIGHT_SCHEDULE_ENABLED=0    # 1=enabled, 0=disabled (24/7 operation)
 SCHED_ON_HOUR=21            # Wake miner at this local hour (inclusive)
 SCHED_OFF_HOUR=7            # Sleep miner at this local hour (inclusive)
 SCHED_OFF_FILE="/home/ubuntu/.avalon_sched_off"

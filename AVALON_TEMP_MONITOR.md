@@ -27,7 +27,7 @@ AVALON_IP="YOUR_MINER_IP"         # Miner LAN IP (e.g. 192.168.0.116)
 API_PORT="4028"                    # CGMiner API port (default 4028)
 
 # Timezone — used for local-hour math in the peak-heat window feature
-TZ='America/Regina'                # Change to your local TZ
+TZ='UTC'                           # Change to your local TZ
 
 # Temperature thresholds (°C) — TMax = hottest ASIC chip
 TEMP_ECO=93        # Switch to Eco mode at this temp
@@ -39,12 +39,19 @@ LOCKOUT_SECONDS=18000   # 5 hours
 
 # Peak-heat window — hold Eco during local-hour range even after 5hr expiry
 ECO_WINDOW_ENABLED=1   # 1=on, 0=off (see Peak-Heat Window section below)
-ECO_WINDOW_START=9     # Start hour (inclusive, 24hr local time)
-ECO_WINDOW_END=19      # End hour (exclusive, 24hr local time)
+ECO_WINDOW_START=10    # Start hour (inclusive, 24hr local time)
+ECO_WINDOW_END=18      # End hour (exclusive, 24hr local time)
+
+# Night schedule — run only overnight, standby by day (see Night Schedule section below)
+NIGHT_SCHEDULE_ENABLED=0   # 1=on, 0=off (24/7 operation)
+SCHED_ON_HOUR=21           # Wake at this local hour
+SCHED_OFF_HOUR=7           # Sleep at this local hour
 
 # Crash detection — consecutive 0-hashrate polls before alerting
 CRASH_THRESHOLD=2
 ```
+
+> **Downloaded this script between July 16 and December 29, 2026?** That version had the night schedule on by default, which puts the miner in standby from 07:00 to 21:00 and keeps it in Eco the rest of the time. If you want 24/7, set `NIGHT_SCHEDULE_ENABLED=0` in your copy. It is now off by default.
 
 ---
 
@@ -78,6 +85,8 @@ The 5-hour lockout prevents the miner from bouncing between modes. Without it, i
 5. Peak-heat window (blocks recovery)
 6. Normal 5hr lockout (blocks recovery)
 7. Recovery to Standard
+
+With the [night schedule](#night-schedule) on, step 7 never happens: the miner stays in Eco. During its off hours the script stops before this list, because the miner is in standby.
 
 ---
 
@@ -139,13 +148,13 @@ If your ASIC never trips TEMP_ECO (cool climate, well-cooled setup, understretch
 
 | Setup / Climate | ENABLED | START | END | Rationale |
 |---|---|---|---|---|
-| Hot garage / summer (default) | `1` | `9` | `19` | Sunny garage warms 9am, cools after 7pm |
+| Hot garage / summer | `1` | `9` | `19` | Sunny garage warms 9am, cools after 7pm |
 | Hot climate, all-day heat (Arizona home) | `1` | `8` | `20` | Longer heat curve, later cool-down |
 | Cool climate (northern Europe, basement) | `0` | — | — | Rarely trips 93°C — feature irrelevant |
 | Air-conditioned space (datacenter) | `0` | — | — | No thermal issues |
 | Constant-temperature warehouse | `0` | — | — | No diurnal cycle to schedule against |
-| Night-shift mining (all-day off) | `1` | `7` | `21` | Force Eco all day even if trips are rare |
-| Solar-heated attic / hot roof | `1` | `10` | `18` | Peak solar heat window only |
+| Overnight-only mining | — | — | — | Use the [night schedule](#night-schedule) instead |
+| Solar-heated attic / hot roof (default) | `1` | `10` | `18` | Peak solar heat window only |
 
 Adjust `TZ` at the top of the script to your local timezone (see [IANA TZ list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) — e.g. `America/Regina`, `Europe/London`, `Asia/Singapore`, `Australia/Sydney`). The script uses `date +%H` in that timezone for the hour check.
 
@@ -166,6 +175,47 @@ Using `ECO_WINDOW_START=9` and `ECO_WINDOW_END=19` as the example:
 ### Disabling
 
 Set `ECO_WINDOW_ENABLED=0` to fall back to old behavior — trip at 93°C, 5hr lockout, recover at 78°C, repeat. No other changes needed. Existing lockouts continue to operate on the 5hr timer.
+
+---
+
+## Night Schedule
+
+An optional feature, off by default, that runs the miner only during set hours, in Eco, and keeps it in soft standby the rest of the day. It is meant for hot stretches when even Eco is too warm in the daytime.
+
+```bash
+NIGHT_SCHEDULE_ENABLED=1    # 1=on, 0=off (default, 24/7 operation)
+SCHED_ON_HOUR=21            # Wake at this local hour
+SCHED_OFF_HOUR=7            # Sleep at this local hour
+```
+
+Hours are 24hr local time, so set `TZ` first. With 21 and 7 the miner runs from 21:00 to 06:59. A same-day window such as 9 to 17 works too. Don't set both to the same hour: the miner would never run.
+
+**What it does:**
+
+| When | Action |
+|---|---|
+| First poll at or after `SCHED_ON_HOUR` | Wakes the miner (`softon`) and sends a 🌙 Discord message |
+| During the run hours | Holds Eco. Health checks and heat protection work as usual, but it never goes back to Standard |
+| First poll at or after `SCHED_OFF_HOUR` | Puts the miner in standby (`softoff`) and sends a ☀️ Discord message |
+| During the off hours | Skips the health checks and downtime alerts. If the miner starts hashing by itself, for example after a power blip, it is put back in standby |
+
+**Good to know:**
+
+- **Leave the power supply on.** The wake command goes over the network, so a miner with its power cut can't be woken. Standby still draws power, about 124W on an Avalon Q.
+- **A manual wake during the off hours doesn't last.** The next poll puts the miner back in standby. Turn the schedule off first.
+- **A failed wake alerts you.** Hashrate stays at 0, so the normal Miner DOWN alert follows in about 10 minutes.
+- **An emergency heat shutdown is never undone by the schedule.** Find the cause, then run `rm ~/.avalon_softoff` and wake the miner yourself. Until that file is gone, the schedule won't wake the miner on later nights either.
+
+### Turning it off
+
+Set `NIGHT_SCHEDULE_ENABLED=0`. If the miner is in standby at that moment, nothing will wake it for you, so also clear the marker and wake it:
+
+```bash
+rm -f ~/.avalon_sched_off
+echo -n "ascset|0,softon,1:$(date -d '+5 seconds' +%s)" | socat -t 30 stdio tcp:YOUR_MINER_IP:4028,shut-none
+```
+
+With the schedule off, the miner goes back to Standard once it is at or below 78°C. To run 24/7 in Eco instead, set the [manual eco-hold](#manual-eco-hold).
 
 ---
 
@@ -264,6 +314,13 @@ sudo apt install curl socat
 > ⚠️ **Avalon Q Alert** (2026-05-28 14:40)
 > 🛑 EMERGENCY SHUTDOWN — TMax=98°C in Eco mode. Miner entering standby.
 
+**Night schedule:**
+> ⚠️ **Avalon Q Alert** (2026-07-16 21:00)
+> 🌙 Scheduled wake — miner starting in Eco. Runs until 7:00.
+
+> ⚠️ **Avalon Q Alert** (2026-07-17 07:00)
+> ☀️ Scheduled standby — miner off until 21:00 (daytime heat).
+
 **Dead fan:**
 > ⚠️ **Avalon Q Alert** (2026-05-28 14:30)
 > 🌀 Dead fan(s): Fan3 — RPMs: F1=4200 F2=4150 F3=0 F4=4180
@@ -294,6 +351,9 @@ Note: manual eco-hold and peak-heat window holds do **not** fire Discord alerts 
 2026-05-28 14:40:00 | STATUS | Mode:Eco TMax:89°C TAvg:84°C HBOut:42°C Fan:100% Hash:54.5TH/s Power:802W Fans:[5100 5050 5080 5090]
 2026-07-04 03:23:00 | ECO_HOLD | Manual eco-hold active — skipping Standard switch (TMax 72°C, would otherwise recover)
 2026-07-05 14:15:00 | WINDOW_EXTEND | Inside 9-19 window (hour=14) — holding Eco (TMax 76°C, lockout expired but window active)
+2026-07-16 21:00:00 | SCHED | Run window started — sending softon (wake)
+2026-07-17 07:00:00 | SCHED | Off window started — sending softoff (standby until 21:00)
+2026-07-17 07:05:00 | SCHED_OFF | Standby (SoftOFF=1) — next wake at 21:00
 ```
 
 State files:
@@ -304,6 +364,7 @@ State files:
 | `/home/ubuntu/.avalon_softoff` | Soft shutdown marker (empty file) |
 | `/home/ubuntu/.avalon_crash_count` | Consecutive zero-hashrate poll count |
 | `/home/ubuntu/.avalon_eco_hold` | Manual Eco hold flag — `touch` to enable, `rm` to disable |
+| `/home/ubuntu/.avalon_sched_off` | Night schedule marker (the schedule put the miner in standby) |
 | `/home/ubuntu/.avalon_alerts/` | Alert state directory (per-condition rate-limiting, auto-managed) |
 
 ---
