@@ -53,11 +53,25 @@ MINERS=("NerdQaxe1:axeos" "NerdQaxe3:axeos" "NerdQX:axeos" "Nano3S:canaan:season
 
 # GSS API endpoint for the DGB SmallMiners pool
 GSS_API_POOL="http://127.0.0.1:4004/api/v1/DGB/metrics/pool"
+
+# Optional: file holding the GSS API key (see "GSS API Key" below)
+GSS_API_KEY_FILE="/home/ubuntu/gss_api_key.txt"
 ```
 
 Each entry in `MINERS` is `DisplayName:Type` where type is `axeos` or `canaan`. The display name must match what's in column 3 of the poller's `STATUS` lines. The embed gets one block per entry, so adding or removing a miner only means editing this list.
 
 Uses the shared `~/Discord_Webhook_Summary.txt` so all 3 daily summaries post to the same channel.
+
+### GSS API Key (optional)
+
+Only needed if you turned on the GSS API key (`apikey.json` in the GSS config folder, which locks port 4004). Put the same key in a file the script can read:
+
+```bash
+nano ~/gss_api_key.txt        # paste the key, nothing else
+chmod 600 ~/gss_api_key.txt
+```
+
+The script sends it as the `X-API-Key` header, and it never appears on the command line. With no file, no key is sent and nothing changes. The path is `GSS_API_KEY_FILE` at the top of the script.
 
 ### Seasonal Miners
 
@@ -326,7 +340,7 @@ Per-miner column layout (both types use the same shape):
 ⚡ X.XX TH/s avg
 🌡️ XX.X°C avg
 🔋 XXW | X.XX kWh | $X.XX
-📈 XXX accepted | 0 rejected
+📈 XXX acc | 0 rej
 🎯 Today: XX.XXM   (axeos) or — (canaan, always)
 🏆 Lifetime: XX.XXG
 ⏱️ Mode: Eco       (canaan only)
@@ -395,7 +409,7 @@ Red takes precedence over orange.
 curl -s http://127.0.0.1:4004/api/v1/DGB/metrics/pool | jq .
 ```
 
-If this errors, GSS is down or the API endpoint changed. The rest of the embed will still render correctly.
+If this errors, GSS is down or the API endpoint changed. If it answers with an authorization error (HTTP 401), GSS wants an API key: check that `~/gss_api_key.txt` exists and matches `apikey.json`. The rest of the embed will still render correctly.
 
 **Embed shows "Offline all day":** Every poll for that miner failed, or the poller has no lines for it on that date. Check that its name is the same in the poller's and the summary's `MINERS` lists.
 

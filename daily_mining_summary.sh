@@ -32,6 +32,13 @@ POWER_RATE=0.15476      # E01 rate in $/kWh (15.476¢/kWh)
 POLL_INTERVAL=5         # Minutes between polls (matches avalon_temp_monitor.sh cron)
 EXPECTED_POLLS=288      # 24 hours * 60 / 5 = 288 STATUS polls per full day
 
+# GSS API endpoint for the pool the Avalon Q is on
+GSS_API_POOL="http://127.0.0.1:4004/api/v1/DGB-BIGMINERS/metrics/pool"
+
+# Optional: file holding the GSS API key (only if apikey.json is on in GSS).
+# No file = no key sent. chmod 600 it; the key never appears on the command line.
+GSS_API_KEY_FILE="/home/ubuntu/gss_api_key.txt"
+
 # Timezone — adjust to your local timezone
 TZ='America/Regina'
 export TZ
@@ -53,6 +60,17 @@ send_webhook() {
     return 0
 }
 
+# --- GSS API helper ---
+# Adds the X-API-Key header when the key file exists. -f makes an HTTP error
+# (such as a missing or wrong key) come back empty, so it reads as unavailable.
+gss_get() {
+    if [[ -s "$GSS_API_KEY_FILE" ]]; then
+        curl -sf --max-time 5 -H @<(printf 'X-API-Key: %s\n' "$(tr -d '[:space:]' < "$GSS_API_KEY_FILE")") "$1" 2>/dev/null
+    else
+        curl -sf --max-time 5 "$1" 2>/dev/null
+    fi
+}
+
 # --- Parse arguments ---
 DRY_RUN=false
 TARGET_DATE=$(date -d "yesterday" +%Y-%m-%d)
@@ -60,7 +78,9 @@ TARGET_DATE=$(date -d "yesterday" +%Y-%m-%d)
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run)  DRY_RUN=true; shift ;;
-        --date)     TARGET_DATE="$2"; shift 2 ;;
+        --date)
+            [[ "${2:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "ERROR: --date needs a value: YYYY-MM-DD"; exit 1; }
+            TARGET_DATE="$2"; shift 2 ;;
         --today)    TARGET_DATE=$(date +%Y-%m-%d); shift ;;
         -h|--help)
             echo "Usage: $0 [--dry-run] [--date YYYY-MM-DD] [--today]"
@@ -224,12 +244,11 @@ fi
 #   - blocks_found → lifetime block count
 #   - active_miners → currently-connected miners on this pool
 # Degrades gracefully if jq missing or API unreachable.
-GSS_API_POOL="http://127.0.0.1:4004/api/v1/DGB-BIGMINERS/metrics/pool"
 LIFETIME_BEST_FMT="—"
 POOL_CONTEXT_FMT="❌ Pool data unavailable"
 
 if command -v jq >/dev/null 2>&1; then
-    POOL_JSON=$(curl -s --max-time 5 "$GSS_API_POOL" 2>/dev/null)
+    POOL_JSON=$(gss_get "$GSS_API_POOL")
     if [[ -n "$POOL_JSON" ]] && echo "$POOL_JSON" | jq empty 2>/dev/null; then
         # Lifetime best
         LIFETIME_BEST_RAW=$(echo "$POOL_JSON" | jq -r '.pool_best_share // 0' 2>/dev/null)

@@ -51,6 +51,10 @@ MINERS=("NerdQaxe1:axeos" "NerdQaxe3:axeos" "NerdQX:axeos" "Nano3S:canaan:season
 # GSS API endpoint for DGB SmallMiners pool (port 3333) — where these miners live
 GSS_API_POOL="http://127.0.0.1:4004/api/v1/DGB/metrics/pool"
 
+# Optional: file holding the GSS API key (only if apikey.json is on in GSS).
+# No file = no key sent. chmod 600 it; the key never appears on the command line.
+GSS_API_KEY_FILE="/home/ubuntu/gss_api_key.txt"
+
 # Timezone — adjust to your local timezone
 TZ='America/Regina'
 export TZ
@@ -70,6 +74,17 @@ send_webhook() {
         return 1
     fi
     return 0
+}
+
+# --- GSS API helper ---
+# Adds the X-API-Key header when the key file exists. -f makes an HTTP error
+# (such as a missing or wrong key) come back empty, so it reads as unavailable.
+gss_get() {
+    if [[ -s "$GSS_API_KEY_FILE" ]]; then
+        curl -sf --max-time 5 -H @<(printf 'X-API-Key: %s\n' "$(tr -d '[:space:]' < "$GSS_API_KEY_FILE")") "$1" 2>/dev/null
+    else
+        curl -sf --max-time 5 "$1" 2>/dev/null
+    fi
 }
 
 # --- Parse arguments ---
@@ -390,7 +405,7 @@ done
 # FETCH POOL CONTEXT FROM GSS API
 # =============================================
 POOL_VALUE="❌ Pool data unavailable"
-POOL_JSON=$(curl -s --max-time 5 "$GSS_API_POOL" 2>/dev/null)
+POOL_JSON=$(gss_get "$GSS_API_POOL")
 if [[ -n "$POOL_JSON" ]] && echo "$POOL_JSON" | jq empty 2>/dev/null; then
     POOL_HASH_15M=$(echo "$POOL_JSON" | jq -r '.hashrate."15m" // 0')
     POOL_PCT=$(echo "$POOL_JSON" | jq -r '.network_comparison.pool_percentage // 0')
@@ -435,7 +450,7 @@ for miner_def in "${MINERS[@]}"; do
             today_fmt="—"
         fi
         lifetime_fmt=$(fmt_diff "$lb")
-        FIELD_VALUES[$name]="⚡ ${ha_th} TH/s avg"$'\n'"🌡️ ${t}°C avg"$'\n'"🔋 ${pa}W | ${kwh} kWh | \$${miner_cost}"$'\n'"📈 ${shares_fmt} accepted | ${rd} rejected"$'\n'"🎯 Today: ${today_fmt}"$'\n'"🏆 Lifetime: ${lifetime_fmt}"$'\n'"📊 Uptime: ${up_pct}%"
+        FIELD_VALUES[$name]="⚡ ${ha_th} TH/s avg"$'\n'"🌡️ ${t}°C avg"$'\n'"🔋 ${pa}W | ${kwh} kWh | \$${miner_cost}"$'\n'"📈 ${shares_fmt} acc | ${rd} rej"$'\n'"🎯 Today: ${today_fmt}"$'\n'"🏆 Lifetime: ${lifetime_fmt}"$'\n'"📊 Uptime: ${up_pct}%"
     else
         # Canaan display — same layout as axeos, but:
         # - Today's best is always "—" (CGMiner exposes only lifetime "Best Share", no session split)
@@ -444,7 +459,7 @@ for miner_def in "${MINERS[@]}"; do
         mode_last=$(get_last_mode "$name")
         shares_fmt=$(fmt_num "$sd")
         lifetime_fmt=$(fmt_diff "$lb")
-        FIELD_VALUES[$name]="⚡ ${ha_th} TH/s avg"$'\n'"🌡️ ${t}°C avg"$'\n'"🔋 ${pa}W | ${kwh} kWh | \$${miner_cost}"$'\n'"📈 ${shares_fmt} accepted | ${rd} rejected"$'\n'"🎯 Today: —"$'\n'"🏆 Lifetime: ${lifetime_fmt}"$'\n'"⏱️ Mode: ${mode_last}"$'\n'"📊 Uptime: ${up_pct}%"
+        FIELD_VALUES[$name]="⚡ ${ha_th} TH/s avg"$'\n'"🌡️ ${t}°C avg"$'\n'"🔋 ${pa}W | ${kwh} kWh | \$${miner_cost}"$'\n'"📈 ${shares_fmt} acc | ${rd} rej"$'\n'"🎯 Today: —"$'\n'"🏆 Lifetime: ${lifetime_fmt}"$'\n'"⏱️ Mode: ${mode_last}"$'\n'"📊 Uptime: ${up_pct}%"
     fi
 done
 

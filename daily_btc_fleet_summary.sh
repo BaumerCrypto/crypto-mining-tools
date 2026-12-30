@@ -396,7 +396,7 @@ for m in "${MINERS[@]}"; do
     fi
     lifetime_fmt=$(fmt_diff "$lb")
 
-    FIELD_VALUES[$m]="⚡ ${ha_th} TH/s avg"$'\n'"🌡️ ${t}°C avg"$'\n'"🔋 ${pa}W | ${kwh} kWh | \$${miner_cost}"$'\n'"📈 ${shares_fmt} accepted | ${rd} rejected"$'\n'"🎯 Today: ${today_fmt}"$'\n'"🏆 Lifetime: ${lifetime_fmt}"$'\n'"📊 Uptime: ${up_pct}%"
+    FIELD_VALUES[$m]="⚡ ${ha_th} TH/s avg"$'\n'"🌡️ ${t}°C avg"$'\n'"🔋 ${pa}W | ${kwh} kWh | \$${miner_cost}"$'\n'"📈 ${shares_fmt} acc | ${rd} rej"$'\n'"🎯 Today: ${today_fmt}"$'\n'"🏆 Lifetime: ${lifetime_fmt}"$'\n'"📊 Uptime: ${up_pct}%"
 done
 
 # =============================================

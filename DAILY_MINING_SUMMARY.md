@@ -38,6 +38,9 @@ EXPECTED_POLLS=288       # 24h * 60min / POLL_INTERVAL = expected polls per day
 
 # GSS API endpoint for the pool your Avalon Q is on
 GSS_API_POOL="http://127.0.0.1:4004/api/v1/DGB-BIGMINERS/metrics/pool"
+
+# Optional: file holding the GSS API key (see "GSS API Key" below)
+GSS_API_KEY_FILE="/home/ubuntu/gss_api_key.txt"
 ```
 
 ### Discord Webhook
@@ -56,6 +59,17 @@ Update `POWER_RATE` to your local rate. The default is 15.476 ¢/kWh CAD (Power 
 ### Pool Context
 
 If you don't run GSS or your pool doesn't expose the metrics API, the script degrades gracefully — the embed shows `❌ Pool data unavailable` for that section but everything else renders normally.
+
+### GSS API Key (optional)
+
+Only needed if you turned on the GSS API key (`apikey.json` in the GSS config folder, which locks port 4004). Put the same key in a file the script can read:
+
+```bash
+nano ~/gss_api_key.txt        # paste the key, nothing else
+chmod 600 ~/gss_api_key.txt
+```
+
+The script sends it as the `X-API-Key` header, and it never appears on the command line. With no file, no key is sent and nothing changes. The path is `GSS_API_KEY_FILE` at the top of the script.
 
 ---
 
@@ -273,7 +287,7 @@ Run with `--dry-run` after applying the patch to verify output before letting cr
 | Flag | Effect |
 |------|--------|
 | `--dry-run` | Print summary to terminal instead of sending to Discord |
-| `--date YYYY-MM-DD` | Generate for a specific date (default: yesterday) |
+| `--date YYYY-MM-DD` | Generate for a specific date (default: yesterday). Exits with an error if the value is missing |
 | `--today` | Generate for today (partial day — useful for testing) |
 | `--help` | Show usage |
 
@@ -344,7 +358,7 @@ The script makes one HTTP call to `http://127.0.0.1:4004/api/v1/{POOL_NAME}/metr
 | Lifetime blocks found | `.blocks_found` | count |
 | Active miners | `.active_miners` | count |
 
-If `jq` is missing or the API is unreachable, the section shows `❌ Pool data unavailable` and everything else still renders. The script never aborts on pool context failure.
+If `jq` is missing, the API is unreachable, or it refuses the request (missing or wrong API key), the section shows `❌ Pool data unavailable` and everything else still renders. The script never aborts on pool context failure.
 
 To use a different pool, change `GSS_API_POOL` to point to your pool's API endpoint. GSS endpoints follow the pattern `/api/v1/{POOL_NAME}/metrics/pool` — for example, swapping `DGB-BIGMINERS` for `DGB` gives you the SmallMiners pool.
 

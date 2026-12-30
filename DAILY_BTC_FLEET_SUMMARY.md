@@ -303,7 +303,7 @@ Each per-miner column shows:
 ⚡ X.XX TH/s avg
 🌡️ XX.X°C avg
 🔋 XXW | X.XX kWh | $X.XX
-📈 XXX accepted | 0 rejected
+📈 XXX acc | 0 rej
 🎯 Today: XX.XXM   ← session-aware best diff (see below)
 🏆 Lifetime: XX.XXG ← all-time best from bestDiff field
 📊 Uptime: XX%
