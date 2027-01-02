@@ -79,6 +79,8 @@ put_state() {
 
 # Discord webhook with --max-time and HTTP status capture.
 # Returns non-zero on failure so the caller does not record the alert as sent.
+# The webhook URL reaches curl through a config stream, not as an argument,
+# so it never shows in the process list.
 send_discord() {
     local message="$1"
     if [ "$DRY_RUN" = "1" ]; then
@@ -96,9 +98,8 @@ send_discord() {
     http_code=$(curl -s -o /dev/null -w '%{http_code}' \
         --max-time 10 \
         -H "Content-Type: application/json" \
-        -X POST \
         -d "$payload" \
-        "$DISCORD_WEBHOOK" 2>/dev/null)
+        -K <(printf 'url = "%s"\n' "$DISCORD_WEBHOOK") 2>/dev/null)
 
     if [ "$http_code" = "204" ] || [ "$http_code" = "200" ]; then
         return 0

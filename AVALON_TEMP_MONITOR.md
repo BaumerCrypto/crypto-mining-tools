@@ -366,6 +366,9 @@ State files:
 | `/home/ubuntu/.avalon_eco_hold` | Manual Eco hold flag — `touch` to enable, `rm` to disable |
 | `/home/ubuntu/.avalon_sched_off` | Night schedule marker (the schedule put the miner in standby) |
 | `/home/ubuntu/.avalon_alerts/` | Alert state directory (per-condition rate-limiting, auto-managed) |
+| `/home/ubuntu/.avalon_alerts/unsent` | Alerts Discord didn't accept. Later runs send them, oldest first, with their original time. The newest 20 are kept |
+
+Waiting alerts are sent at the end of a run, after any temperature action, so a slow Discord never delays an Eco switch or a shutdown.
 
 ---
 

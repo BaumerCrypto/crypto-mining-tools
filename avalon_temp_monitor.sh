@@ -49,6 +49,9 @@
 # Updated: December 29, 2026
 #   - Night schedule is now OFF by default (24/7 operation). Set
 #     NIGHT_SCHEDULE_ENABLED=1 to use it, and set TZ first.
+# Updated: January 1, 2027
+#   - Alerts Discord doesn't accept are kept and sent later instead of
+#     being lost. Webhook URL no longer appears in the process list.
 #=====================================================
 
 # --- Configuration ---
@@ -67,6 +70,7 @@ ECO_HOLD_FILE="/home/ubuntu/.avalon_eco_hold"
 ALERT_STATE_DIR="/home/ubuntu/.avalon_alerts"
 ALERT_REALERT_SECONDS=3600  # Re-alert every hour while a condition persists
 mkdir -p "$ALERT_STATE_DIR" 2>/dev/null
+UNSENT_FILE="${ALERT_STATE_DIR}/unsent"   # alerts waiting for Discord to come back
 
 # Discord webhook for alerts
 WEBHOOK_FILE="/home/ubuntu/Discord_Webhook.txt"
@@ -122,8 +126,21 @@ log_msg() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') | $1" >> "$LOG_FILE"
 }
 
-# Send Discord webhook with --max-time and HTTP status capture.
-# Non-2xx responses are logged as WARN so failures don't happen silently.
+# Posts one JSON payload. Sets HTTP_CODE. --max-time keeps a dead network from
+# hanging the script.
+# The webhook URL reaches curl through a config stream, not as an argument,
+# so it never shows in the process list.
+post_discord() {
+    HTTP_CODE=$(curl -s -o /dev/null -w '%{http_code}' \
+        --max-time 10 \
+        -H "Content-Type: application/json" \
+        -d "$1" \
+        -K <(printf 'url = "%s"\n' "$DISCORD_WEBHOOK") 2>/dev/null)
+    [ "$HTTP_CODE" = "204" ] || [ "$HTTP_CODE" = "200" ]
+}
+
+# Sends an alert. If Discord doesn't accept it, the alert waits in UNSENT_FILE
+# and later runs send it, in order, with its original time.
 send_discord() {
     local message="$1"
     if [ -z "$DISCORD_WEBHOOK" ]; then
@@ -131,21 +148,42 @@ send_discord() {
         return 1
     fi
 
-    local http_code
-    http_code=$(curl -s -o /dev/null -w '%{http_code}' \
-        --max-time 10 \
-        -H "Content-Type: application/json" \
-        -X POST \
-        -d "{\"content\":\"⚠️ **Avalon Q Alert** ($(date '+%Y-%m-%d %H:%M'))\\n${message}\"}" \
-        "$DISCORD_WEBHOOK" 2>/dev/null)
+    local payload
+    payload="{\"content\":\"⚠️ **Avalon Q Alert** ($(date '+%Y-%m-%d %H:%M'))\\n${message}\"}"
 
-    if [ "$http_code" = "204" ] || [ "$http_code" = "200" ]; then
+    # Older alerts go first, so only send directly when none are waiting
+    if [ -s "$UNSENT_FILE" ]; then
+        log_msg "INFO | Alert added behind others that are waiting — ${message:0:100}"
+    elif post_discord "$payload"; then
         return 0
     else
         # Truncate message to keep log lines readable
-        log_msg "WARN | Discord webhook failed HTTP=${http_code} — ${message:0:100}"
-        return 1
+        log_msg "WARN | Discord webhook failed HTTP=${HTTP_CODE} — will retry: ${message:0:100}"
     fi
+    printf '%s\t%s\n' "$(date +%s)" "$payload" >> "$UNSENT_FILE"
+    if [ "$(wc -l < "$UNSENT_FILE")" -gt 20 ]; then
+        tail -n 20 "$UNSENT_FILE" > "${UNSENT_FILE}.tmp" && mv "${UNSENT_FILE}.tmp" "$UNSENT_FILE"
+    fi
+    return 1
+}
+
+# Sends waiting alerts, oldest first, and stops at the first one that fails.
+flush_unsent() {
+    local at payload
+    while [ -s "$UNSENT_FILE" ] && [ "$SECONDS" -lt 60 ]; do
+        IFS=$'\t' read -r at payload < "$UNSENT_FILE"
+        if [[ "$at" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - at )) -ge 120 ]; then
+            payload="${payload/"Avalon Q Alert** ("/"Avalon Q Alert (sent late)** ("}"
+        fi
+        if post_discord "$payload"; then
+            log_msg "INFO | Sent an alert that was waiting"
+        elif [ "$HTTP_CODE" = "400" ]; then
+            log_msg "WARN | Discord rejected a waiting alert (HTTP=400) — dropped"
+        else
+            break
+        fi
+        sed -i 1d "$UNSENT_FILE"
+    done
 }
 
 # Alert gating — returns 0 (yes, send alert) if:
@@ -383,6 +421,9 @@ reset_crash_count() {
 # =============================================
 # MAIN LOGIC
 # =============================================
+
+# Waiting alerts are sent on the way out, so they never delay a safety action
+trap 'rc=$?; flush_unsent; exit $rc' EXIT
 
 # Get stats from Avalon Q
 STATS=$(get_stats)

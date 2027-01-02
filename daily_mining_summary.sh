@@ -46,11 +46,13 @@ export TZ
 # --- Discord webhook helper ---
 # Send Discord webhook with --max-time and HTTP status check.
 # Non-2xx responses logged to ~/daily_summary_errors.log for post-mortem.
+# The webhook URL reaches curl through a config stream, not as an argument,
+# so it never shows in the process list.
 send_webhook() {
     local payload="$1"
     local http_code
     http_code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
-        -X POST "$DISCORD_WEBHOOK" \
+        -K <(printf 'url = "%s"\n' "$DISCORD_WEBHOOK") \
         -H "Content-Type: application/json" \
         -d "$payload" 2>/dev/null)
     if [ "$http_code" != "204" ] && [ "$http_code" != "200" ]; then

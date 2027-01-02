@@ -126,10 +126,12 @@ chmod 600 ~/Discord_Webhook_Summary.txt
 ```bash
 curl -s -H "Content-Type: application/json" \
   -d '{"content":"Test from mining monitor"}' \
-  "$(cat ~/Discord_Webhook.txt)"
+  -K <(printf 'url = "%s"\n' "$(cat ~/Discord_Webhook.txt)")
 ```
 
 You should see the message appear in your Discord channel.
+
+The `-K <(...)` part hands `curl` the URL without putting it on the command line, where other users on the machine could see it. The scripts do the same.
 
 > **Note:** Scripts default to reading from `/home/ubuntu/Discord_Webhook.txt` and `/home/ubuntu/Discord_Webhook_Summary.txt`. If your username isn't `ubuntu`, update the `WEBHOOK_FILE` paths at the top of each script.
 

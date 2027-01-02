@@ -47,8 +47,11 @@ State files are stored in `~/.btc_monitor/`:
 
 - `~/.btc_monitor/start9` — `up` or `down`
 - `~/.btc_monitor/datum` — `up` or `down`
+- `~/.btc_monitor/unsent` — alerts Discord didn't accept (usually empty)
 
-If you want to force a re-alert (e.g., after fixing something and wanting to verify the recovery alert fires), delete the state files:
+**If Discord can't be reached,** alerts wait in `unsent` and go out on a later run, oldest first. This matters most when your internet drops, because DATUM and Discord go down together. Each card keeps the time the problem happened, and says "sent late" if it waited 2 minutes or more. The newest 20 are kept.
+
+If you want to force a re-alert (e.g., after fixing something and wanting to verify the recovery alert fires), delete the state files (this also drops any waiting alerts):
 
 ```bash
 rm -rf ~/.btc_monitor/
