@@ -13,7 +13,7 @@
 #   - Power consumption: avg watts, total kWh, daily cost
 #   - Mode split: % time in Eco / Standard / Super
 #   - Uptime: % of expected polls received
-#   - Event count: mode switches, alerts, emergencies
+#   - Event count: restarts, mode switches, alerts, emergencies
 #   - Monthly cost/energy projection
 #   - --dry-run flag for testing without sending
 #   - --date YYYY-MM-DD to generate for a specific day
@@ -23,6 +23,8 @@
 #
 # Updated: July 3, 2026 — Discord webhook hardened with --max-time 10 and
 #          HTTP status logging on failure. See GitHub issue #1 (P1-3).
+# Updated: January 1, 2027 — A miner restart now shows in Events with its
+#          reason, instead of "clean day".
 #=====================================================
 
 # --- Configuration ---
@@ -225,6 +227,19 @@ ALERT_COUNT=$(echo "$ALL_LINES" | grep -c "| ALERT |" 2>/dev/null)
 EMERGENCY_COUNT=$(echo "$ALL_LINES" | grep -c "| EMERGENCY |" 2>/dev/null)
 WARN_COUNT=$(echo "$ALL_LINES" | grep -c "| WARN |" 2>/dev/null)
 
+# Restarts, one reason per line. The monitor logs a BOOT line on every poll in
+# the first 15 minutes, so BOOT lines with the same start time are one restart.
+RESTARTS=$(echo "$ALL_LINES" | grep "| BOOT |" | awk '{
+    split($2, t, ":"); up = $0; sub(/.*uptime=/, "", up)
+    start = t[1] * 3600 + t[2] * 60 + t[3] - up
+    if (NR == 1 || start - last > 120 || last - start > 120) {
+        why = $0; sub(/.*reason: /, "", why); sub(/ \(BOOTBY.*/, "", why)
+        gsub(/["\\]/, "", why); print why
+    }
+    last = start
+}')
+RESTART_COUNT=$(echo "$RESTARTS" | grep -c .)
+
 # --- Monthly projection ---
 # Scale to full 24h if partial day, then multiply by 30
 if [[ "$STATUS_COUNT" -gt 0 ]]; then
@@ -279,10 +294,10 @@ if command -v jq >/dev/null 2>&1; then
 fi
 
 # --- Determine embed color ---
-# Green = clean day, Orange = actions fired, Red = emergencies
+# Green = clean day, Orange = restarts or actions fired, Red = emergencies
 if [[ "$EMERGENCY_COUNT" -gt 0 ]]; then
     EMBED_COLOR=16711680    # Red
-elif [[ "$ACTION_COUNT" -gt 0 ]] || [[ "$ALERT_COUNT" -gt 0 ]]; then
+elif [[ "$ACTION_COUNT" -gt 0 ]] || [[ "$ALERT_COUNT" -gt 0 ]] || [[ "$RESTART_COUNT" -gt 0 ]]; then
     EMBED_COLOR=16744448    # Orange
 else
     EMBED_COLOR=3066993     # Green
@@ -304,16 +319,18 @@ fi
 
 # --- Build events line ---
 EVENTS_LINE=""
-EVENTS_TOTAL=$((ACTION_COUNT + ALERT_COUNT + EMERGENCY_COUNT))
+EVENTS_TOTAL=$((RESTART_COUNT + ACTION_COUNT + ALERT_COUNT + EMERGENCY_COUNT))
 if [[ "$EVENTS_TOTAL" -eq 0 ]]; then
     EVENTS_LINE="None — clean day ✅"
 else
     PARTS=()
+    RESTART_WORD="restarts"; [[ "$RESTART_COUNT" -eq 1 ]] && RESTART_WORD="restart"
+    [[ "$RESTART_COUNT" -gt 0 ]] && PARTS+=("${RESTART_COUNT} ${RESTART_WORD}: $(echo "$RESTARTS" | paste -sd, | sed 's/,/, /g')")
     [[ "$ACTION_COUNT" -gt 0 ]] && PARTS+=("${ACTION_COUNT} mode switches")
     [[ "$ALERT_COUNT" -gt 0 ]] && PARTS+=("${ALERT_COUNT} alerts")
     [[ "$EMERGENCY_COUNT" -gt 0 ]] && PARTS+=("${EMERGENCY_COUNT} emergencies")
     [[ "$WARN_COUNT" -gt 0 ]] && PARTS+=("${WARN_COUNT} warnings")
-    EVENTS_LINE=$(IFS=" | "; echo "${PARTS[*]}")
+    EVENTS_LINE=$(printf '%s | ' "${PARTS[@]}"); EVENTS_LINE="${EVENTS_LINE% | }"
 fi
 
 # --- Build summary ---

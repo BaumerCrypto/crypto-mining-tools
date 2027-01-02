@@ -15,12 +15,12 @@ At 00:01 daily (via cron), the script:
 3. Calculates averages, peaks, lows, and totals
 4. Computes power consumption (kWh) from actual watt readings (not estimated from mode)
 5. Calculates daily cost using your electricity rate
-6. Counts events (mode switches, alerts, emergencies)
+6. Counts events (restarts, mode switches, alerts, emergencies)
 7. Pulls the **lifetime best share** and **pool context** from the GSS API (`/api/v1/DGB-BIGMINERS/metrics/pool`)
 8. Projects monthly energy and cost
 9. Sends a color-coded Discord embed:
    - 🟢 **Green** — clean day
-   - 🟠 **Orange** — mode switches or alerts fired
+   - 🟠 **Orange** — the miner restarted, or mode switches or alerts fired
    - 🔴 **Red** — emergencies
 
 ---
@@ -323,7 +323,7 @@ The embed has 9 sections:
 | ⏱️ **Mode Split** | % of polls in each work mode |
 | 🌀 **Fan Avg** | Average fan duty cycle |
 | 📊 **Uptime** | Valid polls vs expected (288 for full day) |
-| ⚠️ **Events** | Count of mode switches, alerts, emergencies |
+| ⚠️ **Events** | Restarts with their reason, and counts of mode switches, alerts, emergencies |
 | 🏆 **Lifetime Best** | Best share difficulty ever submitted to the pool |
 | 🏊 **Pool Context** | Live pool stats from GSS API |
 | 💰 **Monthly Projection** | Extrapolated 30-day kWh + cost |
@@ -340,7 +340,7 @@ The embed has 9 sections:
 
 **Mode Split** — Shows what percentage of polls the miner was in each mode. High Eco % means the miner ran hot and the auto-switch kicked in frequently. Track this over time — if Eco % is climbing day over day, your cooling may need attention.
 
-**Events** — Counts of `ACTION` (mode switches), `ALERT` (fan/hardware issues), `EMERGENCY` (shutdown sequences), and `WARN` (zero hashrate, CRC errors) log lines for the day.
+**Events** — Miner restarts (`BOOT`) with the reason the miner gives, then counts of `ACTION` (mode switches), `ALERT` (fan/hardware issues), `EMERGENCY` (shutdown sequences), and `WARN` (zero hashrate, CRC errors) log lines for the day.
 
 **Lifetime Best** — Pulled live from GSS API (`pool_best_share` field). For a single-miner pool, this equals the miner's all-time best share. Formatted with `T/G/M/K` suffixes for readability.
 
@@ -368,8 +368,8 @@ To use a different pool, change `GSS_API_POOL` to point to your pool's API endpo
 
 | Color | Trigger |
 |-------|---------|
-| 🟢 Green (`3066993`) | No actions, no alerts, no emergencies |
-| 🟠 Orange (`16744448`) | One or more `ACTION` (mode switches) or `ALERT` (hardware) events |
+| 🟢 Green (`3066993`) | No restarts, no actions, no alerts, no emergencies |
+| 🟠 Orange (`16744448`) | One or more restarts (`BOOT`), `ACTION` (mode switches) or `ALERT` (hardware) events |
 | 🔴 Red (`16711680`) | One or more `EMERGENCY` events (shutdown sequences) |
 
 Red takes precedence over orange. A day with both alerts and an emergency shows red.
